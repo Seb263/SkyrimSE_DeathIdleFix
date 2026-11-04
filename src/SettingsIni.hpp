@@ -1,30 +1,86 @@
 #pragma once
 
-class SettingsIni
+namespace SettingsIni
 {
-public:
 	// General
-	static inline int  iVerboseMode = 1;
-	static inline bool bRagdollStabilization = true;
+	inline int  iGeneral_VerboseMode = 1;
+	inline bool bGeneral_RagdollStabilization = true;
 
-	static bool ReadSettings()
+	class SettingsManager
 	{
-		constexpr auto path = L"Data/SKSE/Plugins/DeathIdleFix.ini";
+	public:
+		static SettingsManager& GetSingleton()
+		{
+			static SettingsManager instance;
+			return instance;
+		}
 
-		if (!std::filesystem::exists(path)) return false;
+		SettingsManager()
+		{
+			bindings = {
+				// General
+				{ "General", "iVerboseMode", &iGeneral_VerboseMode },
+				{ "General", "bRagdollStabilization", &bGeneral_RagdollStabilization }
+			};
+		}
 
-		CSimpleIniA ini;
-		ini.SetUnicode();
-		SI_Error rc = ini.LoadFile(path);
+		bool ReadSettings()
+		{
+			std::wstring   wpath_str(path.begin(), path.end());
+			const wchar_t* wpath = wpath_str.c_str();
 
-		if (rc < 0) return false;
+			bool readStatus = false;
 
-		// General
-		iVerboseMode = ini.GetLongValue("General", "iVerboseMode", 1);
-		bRagdollStabilization = ini.GetBoolValue("General", "bRagdollStabilization", true);
+			logger::info("Trying to read INI file at path: {}", path);
 
-		debugVerboseMode = iVerboseMode;
+			if (std::filesystem::exists(path)) {
+				CSimpleIniA ini;
+				ini.SetUnicode();
 
-		return true;
-	}
-};
+				if (ini.LoadFile(wpath) >= 0) {
+					for (const auto& bind : bindings) {
+						std::visit([&](auto* ptr) {
+							using T = std::decay_t<decltype(*ptr)>;
+							if constexpr (std::is_same_v<T, bool>) {
+								*ptr = ini.GetBoolValue(bind.section, bind.key, *ptr);
+							} else if constexpr (std::is_same_v<T, int>) {
+								*ptr = static_cast<int>(ini.GetLongValue(bind.section, bind.key, *ptr));
+							} else if constexpr (std::is_same_v<T, float>) {
+								*ptr = static_cast<float>(ini.GetDoubleValue(bind.section, bind.key, *ptr));
+							} else if constexpr (std::is_same_v<T, std::string>) {
+								*ptr = ini.GetValue(bind.section, bind.key, ptr->c_str());
+							}
+						}, bind.var);
+					}
+					readStatus = true;
+				} else {
+					logger::error("Failed to load INI file at {}", path);
+				}
+			} else {
+				logger::warn("INI file does not exist at {}", path);
+			}
+
+			// Clamping logic
+			iGeneral_VerboseMode = std::clamp(iGeneral_VerboseMode, 0, 3);
+
+			// External data
+			debugVerboseMode = iGeneral_VerboseMode;
+
+			return readStatus;
+		}
+
+	private:
+		inline static std::string path = "Data/SKSE/Plugins/DeathIdleFix.ini";
+
+		using IniValue = std::variant<bool*, int*, float*, std::string*>;
+
+		struct IniBinding
+		{
+			const char* section;
+			const char* key;
+			IniValue var;
+		};
+
+		std::vector<IniBinding> bindings;
+	};
+}

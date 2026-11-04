@@ -47,6 +47,11 @@ private:
 };
 
 // Macros
-#define TRACE(fmt, ...) Debug::TraceWithLocation(__FILE__, __LINE__, fmt __VA_OPT__(, ) __VA_ARGS__)
+#define TRACE(fmt, ...)                                                                   \
+	do {                                                                                  \
+		if (debugVerboseMode > 1) [[unlikely]] {                                          \
+			Debug::TraceWithLocation(__FILE__, __LINE__, fmt __VA_OPT__(, ) __VA_ARGS__); \
+		}                                                                                 \
+	} while (0)
 #define RETURN_TRACE(fmt, ...) Debug::ReturnTraceWithLocation(__FILE__, __LINE__, fmt __VA_OPT__(, ) __VA_ARGS__)
 #define REPORT_AND_FAIL(fmt, ...) Debug::ReportAndFailWithLocation(__FILE__, __LINE__, fmt __VA_OPT__(, ) __VA_ARGS__)

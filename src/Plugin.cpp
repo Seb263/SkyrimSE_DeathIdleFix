@@ -1,46 +1,12 @@
-#include "Events.h"
+#include "DataHandler.hpp"
+#include "Initialization.hpp"
 #include "SettingsIni.hpp"
-
-static inline const std::string_view MOD_NAME = "Death Idle Fix";
-
-static inline bool postLoadEventsLoaded = false;
-
-static void PostLoadEvents() {
-	if (postLoadEventsLoaded) return;
-	postLoadEventsLoaded = true;
-
-	Events::ModEventSink::LoadEventsPostLoad();
-};
 
 static void MessageHandler(SKSE::MessagingInterface::Message* a_msg)
 {
-	auto postLoadEventsAlternate = []() {
-		std::jthread([]() {
-			while (!postLoadEventsLoaded) {
-				static std::atomic_bool taskRunning = false;
-				if (!taskRunning.exchange(true)) {
-					SKSE::GetTaskInterface()->AddTask([]() {
-						auto player = RE::PlayerCharacter::GetSingleton();
-						if (player && player->Is3DLoaded() && player->GetParentCell() && player->GetParentCell()->IsAttached()) {
-							PostLoadEvents();
-						}
-						taskRunning = false;
-					});
-				}
-				std::this_thread::sleep_for(std::chrono::milliseconds(100));
-			}
-		}).detach();
-	};
-
 	switch (a_msg->type) {
 	case SKSE::MessagingInterface::kDataLoaded:
-		Events::ModEventSink::LoadEvents();
-		postLoadEventsAlternate();
-		break;
-	
-	case SKSE::MessagingInterface::kPostLoadGame:
-	case SKSE::MessagingInterface::kNewGame:
-		PostLoadEvents();
+		ModData::DataHandler::GetSingleton()->PreLoadData();
 		break;
 	}
 }
@@ -72,20 +38,20 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 
 	SKSE::Init(a_skse);
 
-	if (!SettingsIni::ReadSettings()) {
+	if (!SettingsIni::SettingsManager::GetSingleton().ReadSettings()) {
 		InitializeLog(name, spdlog::level::info);
 		logger::warn("Failed to load settings file. Default settings will be used.");
 	} else {
-		if (SettingsIni::iVerboseMode <= 0) {
+		if (SettingsIni::iGeneral_VerboseMode <= 0) {
 			InitializeLog(name, spdlog::level::err);
-		} else if (SettingsIni::iVerboseMode >= 2) {
+		} else if (SettingsIni::iGeneral_VerboseMode >= 2) {
 			InitializeLog(name, spdlog::level::trace);
 		} else {
 			InitializeLog(name, spdlog::level::info);
 		}
 	}
 
-	logger::info("{} v{} by Seb263 : Loaded - Game version : {}", MOD_NAME, version.string("."), REL::Module::get().version().string("."));
+	logger::info("{} v{} by Seb263 : Loaded - Game version : {}", ModData::MOD_NAME, version.string("."), REL::Module::get().version().string("."));
 
 	auto g_message = SKSE::GetMessagingInterface();
 	if (!g_message) REPORT_AND_FAIL("Messaging Interface not found.");
