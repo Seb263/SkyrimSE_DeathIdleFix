@@ -42,7 +42,11 @@ namespace ModCore
 
 		static void MaintainLoadedCells()
 		{
-			std::erase_if(attachedCells, [](RE::TESObjectCELL* cell) { return !cell || !cell->IsAttached(); });
+			// The game frees cells on fast travel and load doors: a stored pointer is only compared, never read
+			std::erase_if(attachedCells, [](const auto& entry) {
+				auto* cell = RE::TESForm::LookupByID<RE::TESObjectCELL>(entry.first);
+				return !cell || cell != entry.second || !cell->IsAttached();
+			});
 
 			auto* player = RE::PlayerCharacter::GetSingleton();
 			if (!player) return;
@@ -51,12 +55,12 @@ namespace ModCore
 			const float playerY = player->GetPositionY();
 
 			ModUtils::ProcessGridCells([&](RE::TESObjectCELL* cell) {
-				if (!cell || attachedCells.contains(cell) || !IsCellInRange(cell, playerX, playerY)) return;
+				if (!cell || attachedCells.contains(cell->formID) || !IsCellInRange(cell, playerX, playerY)) return;
 
 				TRACE("    -> Cell [{:08X}] queued", cell->formID);
 
-				attachedCells.insert(cell);
-				pendingCells.push_back(cell);
+				attachedCells.emplace(cell->formID, cell);
+				pendingCells.push_back(cell->formID);
 			});
 		}
 
@@ -84,7 +88,7 @@ namespace ModCore
 			const auto start = Clock::now();
 
 			do {
-				auto* cell = pendingCells.front();
+				auto* cell = RE::TESForm::LookupByID<RE::TESObjectCELL>(pendingCells.front());
 				pendingCells.pop_front();
 
 				ScanCell(cell);
@@ -132,8 +136,8 @@ namespace ModCore
 		using Clock = std::chrono::steady_clock;
 		static inline Clock::time_point nextMaintenance{};
 
-		static inline std::unordered_set<RE::TESObjectCELL*> attachedCells;
-		static inline std::deque<RE::TESObjectCELL*> pendingCells;
+		static inline std::unordered_map<RE::FormID, const RE::TESObjectCELL*> attachedCells;
+		static inline std::deque<RE::FormID> pendingCells;
 		static inline std::unordered_set<RE::FormID> waitingActors;
 		static inline std::vector<RE::ObjectRefHandle> deadActors;
 	};
